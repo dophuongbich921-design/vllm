@@ -1095,30 +1095,27 @@ class OffloadingConnectorScheduler(OffloadingParent):
                         max_hit_size_tokens,
                         scan.end_chunk_idx * tokens_per_chunk,
                     )
+                    initial_window = group_config.load_window_size_in_chunks(
+                        candidate_end
+                    )
+                    assert initial_window is not None
                     params = group_config.manager_config.params
                     if (
                         isinstance(params, ChunkedLocalAttentionManager.Params)
                         and params.attention_chunk_size % tokens_per_chunk == 0
                     ):
-                        local_start_chunk = (
-                            candidate_end
-                            // params.attention_chunk_size
-                            * params.attention_chunk_size
-                            // tokens_per_chunk
-                        )
+                        # Only safe when attention_chunk_size is a multiple of
+                        # tokens_per_chunk: the loop does not revisit this group
+                        # after it shortens the hit, and alignment guarantees a
+                        # fallback still lands on an attention chunk boundary.
                         num_hit_chunks = self._anchored_window_lookup(
                             scan.keys,
-                            max(scan.start_chunk_idx, local_start_chunk)
-                            - scan.start_chunk_idx,
+                            max(0, len(scan.keys) - initial_window),
                             req_context,
                             probe=probe,
                             results=results,
                         )
                     else:
-                        initial_window = group_config.load_window_size_in_chunks(
-                            candidate_end
-                        )
-                        assert initial_window is not None
 
                         def fetch_gap(
                             end_idx: int,
